@@ -1,0 +1,1 @@
+omaygat, ambatukammm🥵🥵💦🔥
