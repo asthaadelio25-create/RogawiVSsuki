@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>Rongawi Barat: Pasukan Rongawi vs Suki</title>
+<style>
+html,body{margin:0;height:100%;background:#1a0b2e;overflow:hidden;touch-action:none;-webkit-user-select:none;user-select:none}
+canvas{display:block;margin:auto;height:100%;max-width:100%;image-rendering:auto}
+</style>
+</head>
+<body>
+<canvas id="c" width="360" height="640"></canvas>
+<script>
+// ====== SETUP ======
+const cv=document.getElementById('c'),g=cv.getContext('2d');
+const W=360,H=640,COLS=6,ROWS=5,CS=60,GY=100;
+const IM=[];for(let i=1;i<=9;i++){const m=new Image();m.src='assets/'+i+'.jpg';IM[i]=m}
+const sfx=new Audio('assets/sfx.mp3');let lastSnd=0;
+function snd(){const n=Date.now();if(n-lastSnd<250)return;lastSnd=n;try{const a=sfx.cloneNode();a.volume=.7;a.play().catch(()=>{})}catch(e){}}
+const NAMES=['Senyum','Hantu','Perih','Serius','Rantai','Hijau','Mas Rusdi','Ngakak'];
+// cost, hp, rate(detik antar tembak), dmg
+const U=[{c:50,hp:100,r:1.4,d:1},{c:75,hp:100,r:.7,d:1},{c:50,hp:450,r:0,d:0},{c:100,hp:120,r:1.2,d:3},
+{c:125,hp:100,r:.5,d:1},{c:75,hp:160,r:1.1,d:2},{c:150,hp:200,r:.35,d:1},{c:200,hp:150,r:1,d:6}];
+const SHOUT=['JOMOK!','SUKI TUMBANG!','MWANI!','RONGAWI!','GASSS!'];
+
+let S; // state
+function reset(){S={mode:'menu',wave:1,energy:150,coins:0,units:[],en:[],bul:[],fx:[],sel:-1,
+ slots:3,maxSlots:3,reload:4,rl:0,spawned:0,total:0,spT:0,pause:0,shake:0,kills:0,t:0}}
+reset();
+
+function startWave(){S.total=4+S.wave*3;S.spawned=0;S.spT=1;S.pause=0;
+ txt('RONDE '+S.wave,W/2,GY+140,'#ffe14d',34,2)}
+function txt(t,x,y,col,sz,life){S.fx.push({t,x,y,col,sz,life:life||1,max:life||1})}
+function reloadTime(){return Math.max(1,4-(S.maxSlots-3)*.5)}
+
+// ====== INPUT ======
+cv.addEventListener('pointerdown',e=>{e.preventDefault();
+ const r=cv.getBoundingClientRect(),x=(e.clientX-r.left)*W/r.width,y=(e.clientY-r.top)*H/r.height;
+ if(S.mode!=='play'){if(S.mode==='over')reset();S.mode='play';startWave();snd();return}
+ // kartu
+ if(y>=410&&y<480){const i=Math.floor(x/45);if(i>=0&&i<8)S.sel=(S.sel===i?-1:i);return}
+ // upgrade
+ if(y>=540&&x>=230){if(S.coins>=4&&S.maxSlots<10){S.coins-=4;S.maxSlots++;S.slots++;S.reload=reloadTime();txt('UPGRADE!',x,y-20,'#6bff8a',20,1)}return}
+ // lapangan
+ if(y>=GY&&y<GY+ROWS*CS){const cx=Math.floor(x/CS),cy=Math.floor((y-GY)/CS);
+  if(S.sel>=0&&!S.units.some(u=>u.cx===cx&&u.cy===cy)&&!S.en.some(en=>Math.abs(en.y-(GY+cy*CS+30))<5&&Math.abs(en.x-(cx*CS+30))<25)&&S.energy>=U[S.sel].c){
+   const d=U[S.sel];S.energy-=d.c;S.units.push({k:S.sel,cx,cy,x:cx*CS+30,y:GY+cy*CS+30,hp:d.hp,mhp:d.hp,t:Math.random()});S.sel=-1;return}
+  fire(x,y)}
+});
+function fire(x,y){ // Amba tembak mwani blaster
+ if(S.slots<=0)return;S.slots--;if(S.slots===0)S.rl=S.reload;
+ S.fx.push({ring:1,x,y,life:.25,max:.25});
+ let best=null,bd=40;for(const e of S.en){const d=Math.hypot(e.x-x,e.y-y);if(d<bd+e.r*.5){bd=d;best=e}}
+ if(best){hit(best,4)}
+}
+function hit(e,d){e.hp-=d;e.flash=.1;if(e.hp<=0&&!e.dead){e.dead=1;S.coins+=3;S.kills++;S.shake=.15;snd();
+ txt(SHOUT[Math.random()*SHOUT.length|0],e.x,e.y-20,'#fff',16,.8);txt('+3🪙',e.x,e.y+10,'#ffd700',14,.8)}}
+
+// ====== UPDATE ======
+function update(dt){S.t+=dt;if(S.mode!=='play')return;
+ S.energy=Math.min(999,S.energy+12*dt);S.shake=Math.max(0,S.shake-dt);
+ if(S.slots===0){S.rl-=dt;if(S.rl<=0){S.slots=S.maxSlots}}
+ // spawn
+ if(S.spawned<S.total){S.spT-=dt;if(S.spT<=0){S.spT=Math.max(.7,2.4-S.wave*.12);S.spawned++;
+  const big=S.wave>=3&&Math.random()<.18,row=Math.random()*ROWS|0,hp=(5+S.wave*1.5)*(big?3:1);
+  S.en.push({x:W+30,y:GY+row*CS+30,row,hp,mhp:hp,sp:(13+S.wave*1.3)*(big?.7:1)*(.85+Math.random()*.3),r:big?32:24,t:Math.random()*6,big})}}
+ else if(!S.en.length){S.pause+=dt;if(S.pause>2.5){S.wave++;S.energy+=50;startWave()}}
+ // units
+ for(const u of S.units){u.t+=dt;const d=U[u.k];if(!d.r)continue;u.cd=(u.cd||0)-dt;
+  if(u.cd<=0&&S.en.some(e=>e.row===u.cy&&e.x>u.x)){u.cd=d.r;S.bul.push({x:u.x+22,y:u.y,row:u.cy,d:d.d})}}
+ for(const b of S.bul){b.x+=260*dt;for(const e of S.en){if(!e.dead&&e.row===b.row&&Math.abs(e.x-b.x)<e.r){hit(e,b.d);b.dead=1;break}}if(b.x>W+20)b.dead=1}
+ // enemies
+ for(const e of S.en){e.t+=dt;e.flash=Math.max(0,(e.flash||0)-dt);
+  const bl=S.units.find(u=>u.cy===e.row&&u.x<e.x&&e.x-u.x<e.r+22);
+  if(bl){bl.hp-=(e.big?35:20)*dt;bl.flash=.1}else e.x-=e.sp*dt;
+  if(e.x<0){S.mode='over';txt('',0,0,'',0)}}
+ S.units=S.units.filter(u=>u.hp>0);S.en=S.en.filter(e=>!e.dead);S.bul=S.bul.filter(b=>!b.dead);
+ for(const f of S.fx)f.life-=dt;S.fx=S.fx.filter(f=>f.life>0);
+}
+
+// ====== DRAW ======
+function face(n,x,y,r,flash){const im=IM[n];g.save();g.beginPath();g.arc(x,y,r,0,7);g.clip();
+ if(im.complete&&im.naturalWidth){const s=Math.max(2*r/im.naturalWidth,2*r/im.naturalHeight);g.drawImage(im,x-im.naturalWidth*s/2,y-im.naturalHeight*s/2,im.naturalWidth*s,im.naturalHeight*s)}
+ else{g.fillStyle='#fc3';g.fillRect(x-r,y-r,2*r,2*r)}
+ if(flash){g.fillStyle='rgba(255,0,0,.5)';g.fillRect(x-r,y-r,2*r,2*r)}
+ g.restore();g.lineWidth=3;g.strokeStyle='#000';g.beginPath();g.arc(x,y,r,0,7);g.stroke()}
+function T(t,x,y,sz,col,al){g.font='bold '+sz+'px Impact,Arial Black,sans-serif';g.textAlign=al||'center';g.lineWidth=sz/5;g.strokeStyle='#000';g.strokeText(t,x,y);g.fillStyle=col||'#fff';g.fillText(t,x,y)}
+
+function draw(){g.save();
+ if(S.shake>0)g.translate((Math.random()-.5)*8,(Math.random()-.5)*8);
+ // langit senja Rongawi Barat
+ let gr=g.createLinearGradient(0,0,0,GY);gr.addColorStop(0,'#2b0f54');gr.addColorStop(1,'#ff7a3d');g.fillStyle=gr;g.fillRect(0,0,W,GY+10);
+ g.fillStyle='#ffd23f';g.beginPath();g.arc(300,GY-5,34,0,7);g.fill();
+ g.fillStyle='#3b1d1d';for(let i=0;i<6;i++)g.fillRect(i*65-10,GY-30-(i*17%25),40,60);
+ for(let r=0;r<ROWS;r++)for(let c=0;c<COLS;c++){g.fillStyle=(r+c)%2?'#5c8a3a':'#6b9a45';g.fillRect(c*CS,GY+r*CS,CS,CS)}
+ g.fillStyle='#4b2e16';g.fillRect(0,GY+ROWS*CS,W,H);
+ g.fillStyle='rgba(255,0,0,.35)';g.fillRect(0,GY,5,ROWS*CS);
+ // unit
+ for(const u of S.units){const bob=Math.sin(u.t*5)*2;face(U.indexOf(U[u.k])+1,u.x,u.y+bob,22,u.flash>0);u.flash-=.016;
+  g.fillStyle='#000';g.fillRect(u.x-18,u.y+24,36,4);g.fillStyle='#4f4';g.fillRect(u.x-18,u.y+24,36*u.hp/u.mhp,4)}
+ for(const b of S.bul){g.fillStyle='#0ff';g.shadowColor='#0ff';g.shadowBlur=8;g.fillRect(b.x-7,b.y-3,14,6);g.shadowBlur=0}
+ for(const e of S.en){const bob=Math.sin(e.t*8)*3;face(9,e.x,e.y+bob,e.r,e.flash>0);
+  g.fillStyle='#000';g.fillRect(e.x-20,e.y-e.r-8,40,5);g.fillStyle='#f33';g.fillRect(e.x-20,e.y-e.r-8,40*Math.max(0,e.hp/e.mhp),5)}
+ for(const f of S.fx){const a=f.life/f.max;g.globalAlpha=Math.min(1,a*2);
+  if(f.ring){g.strokeStyle='#0ff';g.lineWidth=3;g.beginPath();g.arc(f.x,f.y,30*(1-a)+5,0,7);g.stroke()}
+  else if(f.t)T(f.t,f.x,f.y-(1-a)*30,f.sz,f.col);g.globalAlpha=1}
+ g.restore();
+ // HUD
+ g.fillStyle='rgba(0,0,0,.55)';g.fillRect(0,0,W,40);
+ T('RONDE '+S.wave,8,27,20,'#ffe14d','left');T('⚡'+(S.energy|0),150,27,18,'#7df');T('🪙'+S.coins,250,27,18,'#fd0','left');
+ T('☠'+S.kills,328,27,14,'#fff','center');
+ T('RONGAWI BARAT',W/2,70,22,'#ff9d3d');T(S.mode==='play'?'Pilih kartu → tap petak | tap Suki = tembak':'',W/2,92,11,'#fff');
+ // kartu
+ for(let i=0;i<8;i++){const x=i*45,ok=S.energy>=U[i].c;g.fillStyle=S.sel===i?'#ffe14d':'#222';g.fillRect(x+1,410,43,70);
+  g.globalAlpha=ok?1:.4;face(i+1,x+22,435,17);g.globalAlpha=1;T(''+U[i].c,x+22,474,13,ok?'#7df':'#999')}
+ // panel Amba
+ g.fillStyle='#120820';g.fillRect(0,485,W,H-485);
+ face(5,40,545,32);T('AMBA',40,596,14,'#ff9d3d');
+ T('MWANI BLASTER',130,520,14,'#0ff','left');
+ for(let i=0;i<S.maxSlots;i++){g.fillStyle=i<S.slots?'#0ff':'#244';g.fillRect(85+i*14,530,10,26)}
+ if(S.slots===0){g.fillStyle='#333';g.fillRect(85,566,130,10);g.fillStyle='#fa0';g.fillRect(85,566,130*(1-S.rl/S.reload),10);T('RELOAD...',150,596,13,'#fa0')}
+ else T('Reload '+reloadTime().toFixed(1)+'s',150,596,12,'#8ab');
+ const can=S.coins>=4&&S.maxSlots<10;g.fillStyle=can?'#2c2':'#444';g.fillRect(235,540,115,60);g.strokeStyle='#fff';g.lineWidth=2;g.strokeRect(235,540,115,60);
+ T('UPGRADE',292,565,16,'#fff');T('4🪙 +slot',292,589,14,'#ff0');
+ // menu / over
+ if(S.mode!=='play'){g.fillStyle='rgba(10,0,25,.82)';g.fillRect(0,0,W,H);
+  const wob=Math.sin(S.t*6)*4;
+  if(S.mode==='menu'){T('RONGAWI',W/2,150+wob,52,'#ff9d3d');T('BARAT',W/2,200-wob,52,'#ffe14d');T('Pasukan Rongawi vs Suki',W/2,240,20,'#fff');
+   for(let i=0;i<8;i++)face(i+1,38+i*40.5,300+Math.sin(S.t*4+i)*6,18);
+   face(9,W/2,390+wob,38);
+   T('Kamu Amba. Tahan Suki!',W/2,470,18,'#fff');T('2 Suki = 6🪙 • upgrade blaster 4🪙',W/2,498,14,'#fd0');
+   T('TAP UNTUK MULAI',W/2,570,28,'#6bff8a')}
+  else{T('SUKI MENANG!',W/2,220,42,'#f44');T('Ronde '+S.wave+' • Suki dibunuh: '+S.kills,W/2,270,20,'#fff');face(9,W/2,360,50);T('TAP UNTUK MAIN LAGI',W/2,500,24,'#6bff8a')}}
+}
+// ====== LOOP & SCALE ======
+let last=performance.now();
+function loop(n){const dt=Math.min(.05,(n-last)/1000);last=n;update(dt);if(S.mode!=='play')S.t+=dt;draw();requestAnimationFrame(loop)}
+function fit(){const s=Math.min(innerWidth/W,innerHeight/H);cv.style.width=W*s+'px';cv.style.height=H*s+'px'}
+addEventListener('resize',fit);fit();requestAnimationFrame(loop);
+</script>
+</body>
+</html>
